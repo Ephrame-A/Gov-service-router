@@ -42,6 +42,8 @@ async def retrieve_candidates(
         JOIN institutions i ON d.institution_id = i.id
         LEFT JOIN offices o ON s.office_id = o.id
         WHERE s.embedding IS NOT NULL
+          AND s.review_status = 'approved'
+          AND i.is_approved = TRUE
         ORDER BY s.embedding <=> CAST(:embedding AS vector)
         LIMIT :k
     """)

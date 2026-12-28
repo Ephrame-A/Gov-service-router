@@ -146,12 +146,19 @@ class InstitutionCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=500)
     type: str = Field(..., pattern="^(federal|regional|municipal)$")
     description: Optional[str] = None
+    office_address: Optional[str] = Field(default=None, min_length=1)
+    office_lat: Optional[float] = Field(default=None, ge=-90, le=90)
+    office_lng: Optional[float] = Field(default=None, ge=-180, le=180)
 
 
 class InstitutionUpdate(BaseModel):
     name: Optional[str] = None
     type: Optional[str] = Field(default=None, pattern="^(federal|regional|municipal)$")
     description: Optional[str] = None
+
+
+class OfficeAddressUpdate(BaseModel):
+    address: str = Field(..., min_length=1, max_length=1000)
 
 
 class InstitutionResponse(BaseModel):
@@ -161,6 +168,7 @@ class InstitutionResponse(BaseModel):
     description: Optional[str] = None
     is_approved: bool
     created_at: str
+    office_address: Optional[str] = None
 
 
 class DepartmentCreate(BaseModel):
@@ -212,3 +220,14 @@ class ServiceResponse(BaseModel):
     typical_duration: Optional[str] = None
     fees: Optional[str] = None
     has_embedding: bool = False
+    review_status: str = "approved"
+    review_note: Optional[str] = None
+
+
+class ServiceReviewResponse(ServiceResponse):
+    institution_name: str
+    department_name: str
+
+
+class ServiceRejectRequest(BaseModel):
+    reason: str = Field(..., min_length=5, max_length=1000)

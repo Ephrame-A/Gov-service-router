@@ -110,6 +110,8 @@ class Service(Base):
     )
     typical_duration: Mapped[str | None] = mapped_column(Text)
     fees: Mapped[str | None] = mapped_column(Text)
+    review_status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'approved'"))
+    review_note: Mapped[str | None] = mapped_column(Text)
     embedding = mapped_column(Vector(settings.EMBEDDING_DIM))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
@@ -137,7 +139,7 @@ class CitizenQuery(Base):
         Boolean, nullable=False, server_default=text("false")
     )
     feedback: Mapped[str | None] = mapped_column(Text)  # 'correct' | 'incorrect' | NULL
-    conversation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

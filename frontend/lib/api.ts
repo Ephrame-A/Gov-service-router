@@ -65,6 +65,13 @@ export interface Service {
   typical_duration?: string;
   fees?: string;
   has_embedding: boolean;
+  review_status: "pending" | "approved" | "rejected";
+  review_note?: string | null;
+}
+
+export interface ServiceReview extends Service {
+  institution_name: string;
+  department_name: string;
 }
 
 export interface Institution {
@@ -74,6 +81,7 @@ export interface Institution {
   description?: string;
   is_approved: boolean;
   created_at: string;
+  office_address?: string | null;
 }
 
 export interface Officer {
@@ -157,6 +165,20 @@ export async function listDepartments(
   return res.json();
 }
 
+export async function createDepartment(
+  token: string,
+  institutionId: string,
+  name: string
+): Promise<Department> {
+  const res = await fetch(`${API_URL}/api/institutions/${institutionId}/departments`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) throw new Error("Could not add department");
+  return res.json();
+}
+
 export async function listServices(
   token: string,
   institutionId: string
@@ -185,6 +207,25 @@ export async function createService(
     body: JSON.stringify(data),
   });
   if (!res.ok) throw new Error("Failed to create service");
+  return res.json();
+}
+
+export async function updateService(
+  token: string,
+  serviceId: string,
+  data: {
+    name: string;
+    description: string;
+    example_phrasings: string[];
+    required_documents: string[];
+  }
+): Promise<Service> {
+  const res = await fetch(`${API_URL}/api/services/${serviceId}`, {
+    method: "PUT",
+    headers: authHeaders(token),
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error("Failed to update service");
   return res.json();
 }
 
@@ -220,7 +261,7 @@ export async function listInstitutions(token: string): Promise<Institution[]> {
 
 export async function createInstitution(
   token: string,
-  data: { name: string; type: "federal" | "regional" | "municipal"; description: string }
+  data: { name: string; type: "federal" | "regional" | "municipal"; description: string; office_address: string }
 ): Promise<Institution> {
   const res = await fetch(`${API_URL}/api/institutions`, {
     method: "POST",
@@ -228,6 +269,45 @@ export async function createInstitution(
     body: JSON.stringify(data),
   });
   if (!res.ok) throw new Error("Could not add the institution.");
+  return res.json();
+}
+
+export async function updateInstitutionAddress(
+  token: string,
+  institutionId: string,
+  address: string
+): Promise<Institution> {
+  const res = await fetch(`${API_URL}/api/admin/institutions/${institutionId}/address`, {
+    method: "PUT",
+    headers: authHeaders(token),
+    body: JSON.stringify({ address }),
+  });
+  if (!res.ok) throw new Error("Could not save the address.");
+  return res.json();
+}
+
+export async function listPendingServices(token: string): Promise<ServiceReview[]> {
+  const res = await fetch(`${API_URL}/api/admin/pending-services`, { headers: authHeaders(token) });
+  if (!res.ok) throw new Error("Failed to load service review queue");
+  return res.json();
+}
+
+export async function approveService(token: string, serviceId: string): Promise<ServiceReview> {
+  const res = await fetch(`${API_URL}/api/admin/services/${serviceId}/approve`, {
+    method: "POST",
+    headers: authHeaders(token),
+  });
+  if (!res.ok) throw new Error("Could not approve the service. Check that indexing is available.");
+  return res.json();
+}
+
+export async function rejectService(token: string, serviceId: string, reason: string): Promise<ServiceReview> {
+  const res = await fetch(`${API_URL}/api/admin/services/${serviceId}/reject`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify({ reason }),
+  });
+  if (!res.ok) throw new Error("Could not return the service for changes.");
   return res.json();
 }
 
