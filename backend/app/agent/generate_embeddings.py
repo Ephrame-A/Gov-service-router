@@ -16,7 +16,7 @@ async def generate_embeddings():
     """Generate and store embeddings for all services missing them."""
     async with async_session() as session:
         result = await session.execute(
-            select(Service).where(Service.embedding.is_(None))
+            select(Service).where(Service.embedding.is_(None), Service.review_status == "approved")
         )
         services = result.scalars().all()
 

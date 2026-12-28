@@ -24,7 +24,7 @@ from app.schemas import (
 router = APIRouter()
 
 
-def _institution_response(inst: Institution) -> InstitutionResponse:
+def _institution_response(inst: Institution, office_address: str | None = None) -> InstitutionResponse:
     return InstitutionResponse(
         id=str(inst.id),
         name=inst.name,
@@ -32,6 +32,7 @@ def _institution_response(inst: Institution) -> InstitutionResponse:
         description=inst.description,
         is_approved=inst.is_approved,
         created_at=inst.created_at.isoformat(),
+        office_address=office_address,
     )
 
 
@@ -56,6 +57,8 @@ def _service_response(svc: Service) -> ServiceResponse:
         typical_duration=svc.typical_duration,
         fees=svc.fees,
         has_embedding=svc.embedding is not None,
+        review_status=svc.review_status,
+        review_note=svc.review_note,
     )
 
 
@@ -80,6 +83,13 @@ async def _check_office_access(
         raise HTTPException(status_code=400, detail="Office must belong to the service institution")
 
 
+async def _first_office(institution_id: uuid.UUID, db: AsyncSession) -> Office | None:
+    result = await db.execute(
+        select(Office).where(Office.institution_id == institution_id).order_by(Office.id).limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
 # --- Institutions ---
 
 
@@ -94,7 +104,12 @@ async def list_institutions(
         )
     else:
         result = await db.execute(select(Institution).order_by(Institution.name))
-    return [_institution_response(i) for i in result.scalars().all()]
+    institutions = result.scalars().all()
+    responses = []
+    for institution in institutions:
+        office = await _first_office(institution.id, db)
+        responses.append(_institution_response(institution, office.address if office else None))
+    return responses
 
 
 @router.post("/institutions", response_model=InstitutionResponse, status_code=201)
@@ -110,9 +125,20 @@ async def create_institution(
         is_approved=user.role == "admin",
     )
     db.add(institution)
+    await db.flush()
+    if body.office_address:
+        address = body.office_address.strip()
+        if not address:
+            raise HTTPException(status_code=400, detail="Office address cannot be blank")
+        db.add(Office(
+            institution_id=institution.id,
+            address=address,
+            lat=body.office_lat,
+            lng=body.office_lng,
+        ))
     await db.commit()
     await db.refresh(institution)
-    return _institution_response(institution)
+    return _institution_response(institution, address if body.office_address else None)
 
 
 @router.get("/institutions/{institution_id}", response_model=InstitutionResponse)
@@ -122,7 +148,8 @@ async def get_institution(
     user: User = Depends(require_roles("officer", "admin")),
 ):
     inst = await _check_institution_access(uuid.UUID(institution_id), user, db)
-    return _institution_response(inst)
+    office = await _first_office(inst.id, db)
+    return _institution_response(inst, office.address if office else None)
 
 
 @router.put("/institutions/{institution_id}", response_model=InstitutionResponse)
@@ -130,7 +157,7 @@ async def update_institution(
     institution_id: str,
     body: InstitutionUpdate,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(require_roles("officer", "admin")),
+    user: User = Depends(require_roles("admin")),
 ):
     inst = await _check_institution_access(uuid.UUID(institution_id), user, db)
     if body.name is not None:
@@ -141,7 +168,8 @@ async def update_institution(
         inst.description = body.description
     await db.commit()
     await db.refresh(inst)
-    return _institution_response(inst)
+    office = await _first_office(inst.id, db)
+    return _institution_response(inst, office.address if office else None)
 
 
 @router.delete("/institutions/{institution_id}", status_code=204)
@@ -197,7 +225,7 @@ async def update_department(
     department_id: str,
     body: DepartmentUpdate,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(require_roles("officer", "admin")),
+    user: User = Depends(require_roles("admin")),
 ):
     result = await db.execute(select(Department).where(Department.id == uuid.UUID(department_id)))
     dept = result.scalar_one_or_none()
@@ -217,7 +245,7 @@ async def update_department(
 async def delete_department(
     department_id: str,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(require_roles("officer", "admin")),
+    user: User = Depends(require_roles("admin")),
 ):
     result = await db.execute(select(Department).where(Department.id == uuid.UUID(department_id)))
     dept = result.scalar_one_or_none()
@@ -264,6 +292,9 @@ async def create_service(
     office_id = uuid.UUID(body.office_id) if body.office_id else None
     if office_id:
         await _check_office_access(office_id, dept.institution_id, db)
+    else:
+        office = await _first_office(dept.institution_id, db)
+        office_id = office.id if office else None
     service = Service(
         department_id=dept.id,
         office_id=office_id,
@@ -273,6 +304,7 @@ async def create_service(
         required_documents=body.required_documents,
         typical_duration=body.typical_duration,
         fees=body.fees,
+        review_status="pending" if user.role == "officer" else "approved",
     )
     db.add(service)
     await db.commit()
@@ -308,6 +340,8 @@ async def update_service(
         service.office_id = office_id
     # Clear embedding so it gets regenerated
     service.embedding = None
+    service.review_status = "pending"
+    service.review_note = None
     await db.commit()
     await db.refresh(service)
     return _service_response(service)
@@ -317,7 +351,7 @@ async def update_service(
 async def delete_service(
     service_id: str,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(require_roles("officer", "admin")),
+    user: User = Depends(require_roles("admin")),
 ):
     result = await db.execute(select(Service).where(Service.id == uuid.UUID(service_id)))
     service = result.scalar_one_or_none()
@@ -328,6 +362,7 @@ async def delete_service(
     )
     dept = dept_result.scalar_one()
     await _check_institution_access(dept.institution_id, user, db)
+
     await db.delete(service)
     await db.commit()
 
@@ -351,6 +386,9 @@ async def refresh_service_embedding(
     )
     dept = dept_result.scalar_one()
     await _check_institution_access(dept.institution_id, user, db)
+
+    if service.review_status != "approved" and user.role != "admin":
+        raise HTTPException(status_code=403, detail="Service must be approved before indexing")
 
     text_parts = [f"Service: {service.name}", f"Description: {service.description}"]
     if service.example_phrasings:
