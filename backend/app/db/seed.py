@@ -1069,34 +1069,6 @@ async def seed_database():
             count = result.scalar()
             print(f"  {name}: {count}")
 
-        # Demo credentials must be explicitly enabled for local development.
-        from app.auth import hash_password
-        from app.config import get_settings
-        from app.db.models import User
-
-        existing = await session.execute(select(User).limit(1))
-        if get_settings().SEED_DEMO_USERS and not existing.scalar_one_or_none():
-            inst_result = await session.execute(select(Institution).limit(1))
-            first_inst = inst_result.scalar_one()
-            session.add(
-                User(
-                    email="admin@govrouter.et",
-                    password_hash=hash_password("admin123"),
-                    role="admin",
-                )
-            )
-            session.add(
-                User(
-                    email="officer@govrouter.et",
-                    password_hash=hash_password("officer123"),
-                    role="officer",
-                    institution_id=first_inst.id,
-                )
-            )
-            await session.commit()
-            print("  Users: 2 (admin@govrouter.et / officer@govrouter.et)")
-
-
 async def main():
     print("Seeding database...")
     await seed_database()
